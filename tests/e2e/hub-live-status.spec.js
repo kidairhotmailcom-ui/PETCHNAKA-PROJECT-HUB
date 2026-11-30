@@ -17,11 +17,11 @@ function departmentPayload(timestamp = new Date().toISOString()) {
     read_only: true,
     fetched_at: timestamp,
     timestamp,
-    counts: { total: 17, running: 0, queued: 0, completed: 14, failed: 3, no_data: 0, unknown: 0 },
+    counts: { total: 17, running: 0, queued: 0, completed: 14, verified: 14, unverified: 0, failed: 3, no_data: 0, unknown: 0 },
     departments: keys.map(key => ({
       key,
       name: key,
-      status: failed.has(key) ? 'failed' : 'completed',
+      status: failed.has(key) ? 'failed' : 'verified',
       last_activity_at: timestamp
     }))
   };
