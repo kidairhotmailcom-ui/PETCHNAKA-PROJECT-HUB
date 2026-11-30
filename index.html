@@ -203,6 +203,8 @@
         <div class="sum-chip running"><span>กำลังทำงาน</span><strong id="dept-running">—</strong></div>
         <div class="sum-chip"><span>รอคิว</span><strong id="dept-queued">—</strong></div>
         <div class="sum-chip completed"><span>งานล่าสุดสำเร็จ</span><strong id="dept-completed">—</strong></div>
+        <div class="sum-chip"><span>ตรวจรับผ่าน</span><strong id="dept-verified">—</strong></div>
+        <div class="sum-chip"><span>รอตรวจรับ</span><strong id="dept-unverified">—</strong></div>
         <div class="sum-chip failed"><span>พบข้อผิดพลาด</span><strong id="dept-failed">—</strong></div>
         <div class="sum-chip"><span>ยังไม่มีข้อมูลงาน</span><strong id="dept-no-data">—</strong></div>
         <div class="sum-chip"><span>ไม่ทราบสถานะ</span><strong id="dept-unknown">—</strong></div>
@@ -213,6 +215,8 @@
           <button class="filter" type="button" data-filter="running" aria-pressed="false">กำลังทำงาน</button>
           <button class="filter" type="button" data-filter="queued" aria-pressed="false">รอคิว</button>
           <button class="filter" type="button" data-filter="completed" aria-pressed="false">สำเร็จ</button>
+          <button class="filter" type="button" data-filter="verified" aria-pressed="false">ตรวจรับผ่าน</button>
+          <button class="filter" type="button" data-filter="unverified" aria-pressed="false">รอตรวจรับ</button>
           <button class="filter" type="button" data-filter="failed" aria-pressed="false">ผิดพลาด</button>
           <button class="filter" type="button" data-filter="no_data" aria-pressed="false">ไม่มีข้อมูลงาน</button>
           <button class="filter" type="button" data-filter="unknown" aria-pressed="false">ไม่ทราบสถานะ</button>
@@ -268,7 +272,7 @@
     {index:16,key:'public_relations',name:'ประชาสัมพันธ์และสื่อสารองค์กร',task:'ภาพลักษณ์ ข่าวสาร เนื้อหา และการสื่อสารองค์กร',from:['marketing','data_information'],ai:'AI Creative'},
     {index:17,key:'maintenance_recovery',name:'ซ่อมบำรุงและกู้คืนระบบ',task:'ตรวจสุขภาพ วิเคราะห์ปัญหา ซ่อมบำรุง สำรองและกู้คืนทุกโครงการ',from:['tech_engineering','security_cyber','risk_continuity','operations_pm','data_information']}
   ];
-  const STATUS_LABELS={running:'กำลังทำงาน',queued:'รอคิว',completed:'งานล่าสุดสำเร็จ',failed:'พบข้อผิดพลาด',no_data:'ยังไม่มีข้อมูลงาน',unknown:'สถานะไม่ทราบ'};
+  const STATUS_LABELS={running:'กำลังทำงาน',queued:'รอคิว',completed:'งานล่าสุดสำเร็จ',verified:'ตรวจรับผ่าน',unverified:'เสร็จแล้ว · รอตรวจรับ',failed:'พบข้อผิดพลาด',no_data:'ยังไม่มีข้อมูลงาน',unknown:'สถานะไม่ทราบ'};
   const byKey=Object.fromEntries(DEPARTMENTS.map(d=>[d.key,d]));
   // Map HUB presentation keys to the canonical department IDs returned by JARVIS CORE.
   const API_DEPARTMENT_KEYS=Object.freeze({
@@ -350,9 +354,9 @@
   }
   function validateDepartmentPayload(data){
     const expectedKeys=Object.values(API_DEPARTMENT_KEYS);
-    const allowedStatuses=new Set(['running','queued','completed','failed','no_data','unknown']);
+    const allowedStatuses=new Set(['running','queued','verified','unverified','failed','no_data','unknown']);
     if(!data||!Array.isArray(data.departments)||data.departments.length!==17)throw new Error('invalid_department_count');
-    if(!['connected','degraded'].includes(data.status))throw new Error('invalid_connection_status');
+    if(!['connected','degraded','unverified','in_progress'].includes(data.status))throw new Error('invalid_connection_status');
     const keys=data.departments.map(item=>item?.key);
     if(new Set(keys).size!==17||expectedKeys.some(key=>!keys.includes(key)))throw new Error('invalid_department_keys');
     for(const item of data.departments){
@@ -360,8 +364,8 @@
       if(item.last_activity_at!==null&&item.last_activity_at!==undefined&&Number.isNaN(new Date(item.last_activity_at).getTime()))throw new Error('invalid_department_timestamp');
     }
     const c=data.counts;
-    const countKeys=['running','queued','completed','failed','no_data','unknown'];
-    if(!c||c.total!==17||countKeys.some(key=>!Number.isInteger(c[key])||c[key]<0)||countKeys.reduce((sum,key)=>sum+c[key],0)!==17)throw new Error('invalid_department_counts');
+    const bucketKeys=['running','queued','verified','unverified','failed','no_data','unknown'];
+    if(!c||c.total!==17||!Number.isInteger(c.completed)||c.completed<0||bucketKeys.some(key=>!Number.isInteger(c[key])||c[key]<0)||bucketKeys.reduce((sum,key)=>sum+c[key],0)!==17)throw new Error('invalid_department_counts');
     return c;
   }
   async function loadDepartmentStatus(){
@@ -375,7 +379,7 @@
         const item=statusMap[API_DEPARTMENT_KEYS[d.key]];
         return {...d,status:item.status,last_activity_at:item.last_activity_at||null};
       });
-      ['running','queued','completed','failed','no_data','unknown'].forEach(k=>{
+      ['running','queued','completed','verified','unverified','failed','no_data','unknown'].forEach(k=>{
         const node=el(k==='no_data'?'dept-no-data':'dept-'+k);
         if(node)node.textContent=String(c[k]);
       });
@@ -388,14 +392,14 @@
       const valid=!!date&&!Number.isNaN(date.getTime());
       if(!valid)throw new Error('invalid_snapshot_timestamp');
       const stale=Date.now()-date.getTime()>5*60*1000;
-      const connectionState=stale?'degraded':data.status;
-      const connectionLabel=stale?'ข้อมูลอาจล้าสมัย':data.status==='degraded'?'มีภารกิจที่ผิดพลาด':'รับข้อมูลสถานะจาก JARVIS CORE';
+      const connectionState=stale?'degraded':(['unverified','in_progress'].includes(data.status)?'degraded':data.status);
+      const connectionLabel=stale?'ข้อมูลอาจล้าสมัย':data.status==='degraded'?'มีภารกิจที่ผิดพลาด':data.status==='unverified'?'มีงานที่ยังไม่ผ่านการตรวจรับ':data.status==='in_progress'?'มีภารกิจกำลังดำเนินการ':'รับข้อมูลสถานะจาก JARVIS CORE';
       setState('dept-connection','dept-connection-label',connectionState,connectionLabel);
       el('dept-updated').textContent='ข้อมูลภารกิจล่าสุด: '+fmt(stamp)+(stale?' · เกิน 5 นาที โปรดตรวจสอบ':'');
       renderDepartments();
     }catch{
       departmentStatuses=DEPARTMENTS.map(d=>({...d,status:'no_data',last_activity_at:null}));
-      ['running','queued','completed','failed','no_data','unknown'].forEach(k=>{
+      ['running','queued','completed','verified','unverified','failed','no_data','unknown'].forEach(k=>{
         const node=el(k==='no_data'?'dept-no-data':'dept-'+k);
         if(node)node.textContent='—';
       });
