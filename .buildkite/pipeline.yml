@@ -1,0 +1,19 @@
+# PROJECT HUB CI on Buildkite.
+# Validation only: no deployment, production access, or repository mutation.
+steps:
+  - label: ":python: PROJECT HUB quality check"
+    command: |
+      set -eu
+      python3 --version
+      python3 scripts/check_hub.py
+    timeout_in_minutes: 10
+
+  - label: ":playwright: PROJECT HUB browser E2E"
+    command: |
+      set -eu
+      node --version
+      npm --version
+      npm install --no-audit --no-fund
+      npx playwright install --with-deps chromium
+      npm run test:e2e
+    timeout_in_minutes: 30
