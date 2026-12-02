@@ -22,6 +22,9 @@ function departmentPayload(timestamp = new Date().toISOString()) {
       key,
       name: key,
       status: failed.has(key) ? 'failed' : 'verified',
+      verification_status: failed.has(key) ? 'failed' : 'verified',
+      verified_at: failed.has(key) ? null : timestamp,
+      evidence_refs: failed.has(key) ? [] : ['Buildkite test evidence: fixture commit 254e91f'],
       last_activity_at: timestamp
     }))
   };
@@ -55,6 +58,9 @@ test('renders live-shaped UptimeRobot and all 17 department records', async ({ p
   await expect(page.locator('#monitor-up')).toHaveText('15');
   await expect(page.locator('#dept-connection')).toHaveAttribute('data-state', 'degraded');
   await expect(page.locator('#dept-failed')).toHaveText('3');
+  await expect(page.locator('#dept-verified')).toHaveText('14');
+  await expect(page.locator('.department[data-status="verified"]')).toHaveCount(14);
+  await expect(page.locator('.department[data-status="verified"]').first()).toContainText('Buildkite test evidence');
   await expect(page.locator('#dept-completed')).toHaveText('14');
   await expect(page.locator('#dept-no-data')).toHaveText('0');
   await expect(page.locator('#dept-unknown')).toHaveText('0');
