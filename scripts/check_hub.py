@@ -76,4 +76,12 @@ for forbidden in ("line.me", "lin.ee", "facebook.com", "mailto:", "tel:"):
 
 if "petch naka" not in lower and "petchna" not in lower:
     fail("company/project identity missing")
+# Department status colors and evidence are conservative: only trusted verified tasks may be green.
+if '.department[data-status="verified"]:before{background:var(--green)}' not in HTML:
+    fail("verified departments must be the only green department cards")
+if '.department[data-status="unverified"]:before{background:var(--amber)}' not in HTML:
+    fail("unverified departments must remain amber")
+if "verified_department_missing_evidence" not in HTML or "หลักฐานตรวจรับ:" not in HTML:
+    fail("verified department cards must validate and display evidence references")
+
 print("PASS: HTML structure, unique IDs, internal anchors, project cards, and contact-link policy")
