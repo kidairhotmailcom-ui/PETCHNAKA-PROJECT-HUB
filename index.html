@@ -92,13 +92,15 @@
     .department:before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--blue);opacity:.8}
     .department[data-status="running"]:before{background:var(--cyan)}
     .department[data-status="failed"]:before{background:var(--red)}
-    .department[data-status="completed"]:before{background:var(--green)}
+    .department[data-status="completed"]:before,.department[data-status="unverified"]:before,.department[data-status="queued"]:before{background:var(--amber)}
+    .department[data-status="verified"]:before{background:var(--green)}
     .department-top{display:flex;justify-content:space-between;gap:10px;align-items:center}
     .department-number{color:var(--cyan);font-size:.7rem;font-weight:950;letter-spacing:.16em}
     .dept-status{display:inline-flex;align-items:center;gap:6px;border:1px solid #3a4d69;border-radius:999px;padding:4px 8px;color:#b9c9df;font-size:.65rem;font-weight:800}
     .dept-status:before{content:"";width:6px;height:6px;border-radius:50%;background:#8ba1bd}
     .dept-status[data-status="running"]{border-color:#2b7777;color:#a8fff0}.dept-status[data-status="running"]:before{background:var(--cyan)}
-    .dept-status[data-status="completed"]{border-color:#286b55;color:#a4f4cf}.dept-status[data-status="completed"]:before{background:var(--green)}
+    .dept-status[data-status="completed"],.dept-status[data-status="unverified"],.dept-status[data-status="queued"]{border-color:#765d34;color:#ffdaa5}.dept-status[data-status="completed"]:before,.dept-status[data-status="unverified"]:before,.dept-status[data-status="queued"]:before{background:var(--amber)}
+    .dept-status[data-status="verified"]{border-color:#286b55;color:#a4f4cf}.dept-status[data-status="verified"]:before{background:var(--green)}
     .dept-status[data-status="failed"]{border-color:#813d50;color:#ffb5c0}.dept-status[data-status="failed"]:before{background:var(--red)}
     .dept-status[data-status="queued"]{border-color:#765d34;color:#ffdaa5}.dept-status[data-status="queued"]:before{background:var(--amber)}
     .department h3{margin:12px 0 5px;font-size:.96rem;line-height:1.35}
@@ -295,15 +297,17 @@
     maintenance_recovery:'maintenance_recovery'
   });
   let currentFilter='all';
-  let departmentStatuses=DEPARTMENTS.map(d=>({...d,status:'no_data',last_activity_at:null}));
+  let departmentStatuses=DEPARTMENTS.map(d=>({...d,status:'no_data',last_activity_at:null,verification_status:'unverified',evidence_refs:[],verified_at:null}));
   const el=id=>document.getElementById(id);
   const fmt=value=>{if(!value)return 'ไม่มีเวลา';const d=new Date(value);return Number.isNaN(d.getTime())?'เวลาไม่ถูกต้อง':d.toLocaleString('th-TH',{dateStyle:'short',timeStyle:'short'});};
+  const escapeText=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   function renderDepartments(){
     const query=el('dept-search').value.trim().toLowerCase();
     const visible=departmentStatuses.filter(d=>(currentFilter==='all'||d.status===currentFilter)&&(!query||d.name.toLowerCase().includes(query)));
     el('department-grid').innerHTML=visible.length?visible.map(d=>{
       const from=(d.from||[]).map(k=>byKey[k]?.name).filter(Boolean);
-      return '<article class="department" data-status="'+d.status+'"><div class="department-top"><span class="department-number">DEPT · '+String(d.index).padStart(2,'0')+'</span><span class="dept-status" data-status="'+d.status+'">'+(STATUS_LABELS[d.status]||STATUS_LABELS.unknown)+'</span></div><h3>'+d.name+'</h3><p>'+d.task+'</p><div class="dept-footer"><span class="handoff">รับงานจาก: '+(from.length?from.join(' · '):'JARVIS CORE')+'</span><span>'+fmt(d.last_activity_at)+'</span></div>'+(d.ai?'<div class="dept-footer"><span>ความสามารถ AI เดิม: '+d.ai+'</span></div>':'')+'</article>';
+      const evidence=d.status==='verified'?(d.evidence_refs||[]).map(escapeText).join(' · '):'';
+      return '<article class="department" data-status="'+d.status+'"><div class="department-top"><span class="department-number">DEPT · '+String(d.index).padStart(2,'0')+'</span><span class="dept-status" data-status="'+d.status+'">'+(STATUS_LABELS[d.status]||STATUS_LABELS.unknown)+'</span></div><h3>'+d.name+'</h3><p>'+d.task+'</p><div class="dept-footer"><span class="handoff">รับงานจาก: '+(from.length?from.join(' · '):'JARVIS CORE')+'</span><span>'+fmt(d.last_activity_at)+'</span></div>'+(d.status==='verified'?'<div class="dept-footer"><span>หลักฐานตรวจรับ: '+evidence+'</span><span>ยืนยันเมื่อ: '+fmt(d.verified_at)+'</span></div>':'')+(d.ai?'<div class="dept-footer"><span>ความสามารถ AI เดิม: '+d.ai+'</span></div>':'')+'</article>';
     }).join(''):'<div class="empty-state">ไม่พบฝ่ายที่ตรงกับเงื่อนไข</div>';
   }
   function setState(id,labelId,state,label){el(id).dataset.state=state;el(labelId).textContent=label;}
@@ -362,6 +366,7 @@
     for(const item of data.departments){
       if(!allowedStatuses.has(item.status))throw new Error('invalid_department_status');
       if(item.last_activity_at!==null&&item.last_activity_at!==undefined&&Number.isNaN(new Date(item.last_activity_at).getTime()))throw new Error('invalid_department_timestamp');
+      if(item.status==='verified'&&(!Array.isArray(item.evidence_refs)||item.evidence_refs.length===0||!item.verified_at||Number.isNaN(new Date(item.verified_at).getTime())))throw new Error('verified_department_missing_evidence');
     }
     const c=data.counts;
     const bucketKeys=['running','queued','verified','unverified','failed','no_data','unknown'];
@@ -377,7 +382,7 @@
       const statusMap=Object.fromEntries(data.departments.map(x=>[x.key,x]));
       departmentStatuses=DEPARTMENTS.map(d=>{
         const item=statusMap[API_DEPARTMENT_KEYS[d.key]];
-        return {...d,status:item.status,last_activity_at:item.last_activity_at||null};
+        return {...d,status:item.status,last_activity_at:item.last_activity_at||null,verification_status:item.verification_status||'unverified',evidence_refs:Array.isArray(item.evidence_refs)?item.evidence_refs:[],verified_at:item.verified_at||null};
       });
       ['running','queued','completed','verified','unverified','failed','no_data','unknown'].forEach(k=>{
         const node=el(k==='no_data'?'dept-no-data':'dept-'+k);
